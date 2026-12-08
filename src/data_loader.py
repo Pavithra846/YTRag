@@ -7,9 +7,10 @@ from langchain_community.document_loaders import (
 from langchain_text_splitters import RecursiveCharacterTextSplitter
 from pathlib import Path
 from typing import List, Any
+from uuid import uuid4
 
 
-def Load_all_documents(file_paths: list[tuple[Path, str]]) -> List[Any]:
+def Load_all_documents(file_paths: list[tuple[Path, str, str]]) -> List[Any]:
     """
     Load only the selected files and convert them
     into LangChain Document objects.
@@ -21,7 +22,7 @@ def Load_all_documents(file_paths: list[tuple[Path, str]]) -> List[Any]:
     print(f"[DEBUG] Selected files: {len(file_paths)}")
     
 
-    for file_path, original_filename in file_paths:
+    for file_path, original_filename, document_id in file_paths:
 
         file_path = Path(file_path).resolve()
 
@@ -55,11 +56,11 @@ def Load_all_documents(file_paths: list[tuple[Path, str]]) -> List[Any]:
                 f"[DEBUG] Loaded {len(loaded)} documents "
                 f"from {original_filename}"
             )
-
             for document in loaded:
                 document.metadata["source"] = original_filename
                 document.metadata["file_type"] = extension
                 document.metadata["file_name"] = original_filename
+                document.metadata["document_id"] = document_id
 
             documents.extend(loaded)
 
@@ -70,3 +71,6 @@ def Load_all_documents(file_paths: list[tuple[Path, str]]) -> List[Any]:
     print(f"[DEBUG] Total documents loaded: {len(documents)}")
 
     return documents
+
+
+

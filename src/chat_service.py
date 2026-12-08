@@ -12,6 +12,7 @@ import shutil
 import hashlib
 from pathlib import Path
 from langchain_community.document_loaders import PyMuPDFLoader
+from graph.workflow import build_graph
 
 class ChatService:
     def __init__(self, storage_dir: str = "chat_data"):
@@ -19,6 +20,7 @@ class ChatService:
         self.storage_dir.mkdir(parents=True, exist_ok=True)
         self.stores: dict[str, Faissvectorestore] = {}
         self.rags: dict[str, RAGSearch] = {}
+        self.graph = build_graph(self)
 
     def _normalize_chat_id(self, chat_id: str) -> str:
         # Validating the ID also prevents it being used as a path traversal string.
@@ -61,6 +63,7 @@ class ChatService:
 
         store = self._get_store(chat_id)
         # Pass only newly uploaded documents, not every old upload again.
+        
         store.build_from_documents(documents)
 
         # If this chat's RAG wrapper already exists, it uses the updated store.
@@ -85,8 +88,23 @@ class ChatService:
             )
             self.rags[chat_id] = RAGSearch(store, history)
 
-        return self.rags[chat_id].Search_and_summarize(question, top_k=3)
+        result = self.graph.invoke({
+        "chat_id": chat_id,
+        "question": question,
+        "question_type": "",
+        "context": None,
+        "summaries": [],
+        "answer": None,
+        "sources":None
+        })
+        
+        node_output = {
+        "answer": result.get("answer") or "",
+        "sources": result.get("sources") or []
+    }
 
+        print("[DEBUG] Node output:", node_output)
+        return node_output
     def upload_documents(
         self, chat_id: str, uploaded_files: list[tuple[Path, str]]
     ) -> int:
@@ -112,7 +130,7 @@ class ChatService:
         else:
             indexed_files = {}
 
-        new_files: list[tuple[Path, str]] = []
+        new_files: list[tuple[Path, str, str]] = []
         new_records = {}
         pending_hashes = set()
         copied_files = []
@@ -138,6 +156,7 @@ class ChatService:
                 continue
 
             destination = upload_dir / original_filename
+            documeny_id = str(uuid4())
             counter = 1
             while destination.exists():
                 destination = upload_dir / f"{file_path.stem}_{counter}{file_path.suffix}"
@@ -146,10 +165,11 @@ class ChatService:
                 shutil.copy2(file_path, destination)
                 copied_files.append(destination)
 
-            new_files.append((destination, original_filename))
+            new_files.append((destination, original_filename, documeny_id))
             new_records[file_hash] = {
                 "file_name": destination.name,
-                "original_name": original_filename
+                "original_name": original_filename,
+                "document_id": documeny_id
             }
             pending_hashes.add(file_hash)
         if not new_files:
@@ -193,3 +213,44 @@ class ChatService:
                 sha256.update(chunk)
 
         return sha256.hexdigest()
+
+    def identify_document(self, chat_id: str, question: str):
+        
+        documents = self.get_uploaded_documents(chat_id)
+    
+        if not documents:
+            return None
+    
+        # Only one uploaded document
+        if len(documents) == 1:
+            return documents[0]["document_id"]
+    
+        # Multiple uploaded documents
+        matches = [
+            doc for doc in documents
+            if doc["file_name"].lower() in question.lower()
+        ]
+    
+        if len(matches) == 1:
+            return matches[0]["document_id"]
+    
+        if len(matches) > 1:
+            return None  # Ambiguous request
+    
+        return None
+
+    def get_uploaded_documents(self, chat_id: str):
+
+        chat_id = self._normalize_chat_id(chat_id)
+
+        manifest_path = (
+            self.storage_dir / chat_id / "uploaded_files.json"
+        )
+
+        if not manifest_path.exists():
+            return []
+
+        with open(manifest_path, "r", encoding="utf-8") as file:
+            data = json.load(file)
+        
+        return list(data.values())

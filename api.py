@@ -105,6 +105,8 @@ def Ask_question(chat_id: str, body:AskRequest)-> AskResponse:
         raise HTTPException(status_code=400, detail="Question cannot be empty")
     try:
         response = chat_service.ask(chat_id, question)
+        print("[DEBUG] API response:", response)
+        print("[DEBUG] API response type:", type(response))
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
     except FileNotFoundError as e:

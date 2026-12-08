@@ -28,6 +28,8 @@ class EmbeddingPipeline:
             separators=["\n\n", "\n", " ", ""]
         )
         chunks = splitter.split_documents(documents)
+        for index, chunk in enumerate(chunks):
+            chunk.metadata["chunk_id"] = f"chunk_{index + 1}"
         print(f"[INFO] Split {len(documents)} documents into {len(chunks)}")
         return chunks
 

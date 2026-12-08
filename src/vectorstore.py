@@ -2,6 +2,7 @@ import pickle
 import os
 from typing import List, Any
 import faiss
+from langchain_core.prompts import ChatPromptTemplate
 from sentence_transformers import SentenceTransformer, CrossEncoder
 from src.embedding import EmbeddingPipeline
 from src.reranker import Reranker
@@ -32,7 +33,9 @@ class Faissvectorestore:
         {
             "text": chunk.page_content,
             "page": chunk.metadata.get("page", 0) + 1,
-            "file_name": chunk.metadata.get("source")
+            "file_name": chunk.metadata.get("source"),
+            "document_id": chunk.metadata.get("document_id"),
+            "chunk_id": chunk.metadata.get("chunk_id")
         }
         
         for chunk in chunks
@@ -171,3 +174,32 @@ class Faissvectorestore:
         meta_path = os.path.join(self.persist_dir, "metadata.pkl")
 
         return os.path.exists(faiss_path) and os.path.exists(meta_path)
+
+    def topic_summary_retrieval_context(self, topic: str, top_k: int = 15):
+    
+        query = f"Explain all concepts related to {topic}"
+
+        query_emb = self.model.encode(
+            [query]
+        ).astype("float32")
+
+        all_results = self.search(
+            query_emb,
+            top_k=top_k
+        )
+        return all_results
+
+
+    def document_summary_retrieval_context(self, document_id: str):
+
+        documents = [
+            item
+            for item in self.metadata
+            if item.get("document_id") == document_id
+        ]
+    
+        return documents
+
+    
+    
+
