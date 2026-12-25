@@ -49,6 +49,31 @@ class nodes:
                 "answer": "Please specify which document to summarize."
             }
 
-        summary = rag.generate_document_summary(document_id)
+        summary = rag.generate_document_summary(state["question"],document_id)
 
         return {"answer": summary}
+
+
+    def importance_list_node(self, state, chat_service):
+        question = state["question"].lower()
+        document_id = state["document_id"]
+        faiss_store = chat_service.rags[state["chat_id"]].stores
+        chunks = chat_service.get_all_document_chunks(
+        faiss_store,
+        document_id
+    )
+        # 3. Extract questions with importance labels
+        questions = chat_service.extract_questions_from_chunks(chunks)
+
+        # 4. Identify requested importance
+        importance = chat_service.get_requested_importance(question)
+
+        # 5. Filter questions
+        filtered_questions = chat_service.filter_questions(
+        questions,
+        importance
+    )
+
+        return {
+        "importance_questions": filtered_questions
+            }

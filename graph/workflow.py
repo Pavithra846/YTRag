@@ -25,6 +25,11 @@ def build_graph(self):
             lambda state: node.normal_rag_node(state, self.rags)
         )
 
+    graph.add_node(
+                "importance_list",
+                lambda state: node.importance_list_node(state, self.rags)
+            )
+
     graph.add_edge(START, "classify")
 
     graph.add_conditional_edges(
@@ -33,13 +38,15 @@ def build_graph(self):
         {
             "normal_rag": "normal_rag",
             "topic_summary": "topic_summary",
-            "document_summary": "document_summary"
+            "document_summary": "document_summary",
+            "importance_list": "importance_list"
         }
     )
 
     graph.add_edge("normal_rag", END)
     graph.add_edge("topic_summary", END)
     graph.add_edge("document_summary", END)
+    graph.add_edge("importance_list", END)
 
     app = graph.compile()
     # print(app.get_graph().draw_mermaid())

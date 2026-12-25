@@ -12,6 +12,8 @@ import shutil
 import hashlib
 from pathlib import Path
 from langchain_community.document_loaders import PyMuPDFLoader
+
+from langchain_core.documents import Document
 from graph.workflow import build_graph
 
 class ChatService:
@@ -73,7 +75,7 @@ class ChatService:
         chat_id = self._normalize_chat_id(chat_id)
         self._get_store(chat_id, require_existing_index=True)
 
-    def ask(self, chat_id: str, question: str) -> dict:
+    def ask(self, chat_id: str, question: str, doc_id: str| None) -> dict:
         chat_id = self._normalize_chat_id(chat_id)
 
         if chat_id not in self.rags:
@@ -95,7 +97,8 @@ class ChatService:
         "context": None,
         "summaries": [],
         "answer": None,
-        "sources":None
+        "sources":None,
+        "document_id":doc_id
         })
         
         node_output = {
@@ -254,3 +257,59 @@ class ChatService:
             data = json.load(file)
         
         return list(data.values())
+
+    def get_all_document_chunks(self, faiss_store, document_id):
+    
+            chunks = []
+    
+            # Get all document IDs stored inside FAISS
+            for docstore_id in faiss_store.index_to_docstore_id.values():
+    
+                # Retrieve the actual document chunk
+                chunk = faiss_store.docstore.search(docstore_id)
+    
+                # Check whether it belongs to the selected PDF
+                if isinstance(chunk, Document):
+    
+                    if chunk.metadata.get("document_id") == document_id:
+                        chunks.append(chunk)
+    
+            return chunks
+
+
+
+    
+    def get_requested_importance(self, question):
+
+        question = question.lower()
+
+        importance_levels = [
+            "very high",
+            "high",
+            "moderate",
+            "low"
+        ]
+
+        for level in importance_levels:
+            if level in question:
+                return level.title()
+
+        return None
+
+    
+    def filter_questions(self, questions, importance):
+    
+        # If no specific importance is requested,
+        # return High and Very High questions by default.
+        if importance is None:
+            return [
+                question for question in questions
+                if question["importance"] in ["High", "Very High"]
+            ]
+    
+        # Filter questions by the requested importance
+        return [
+            question for question in questions
+            if question["importance"].lower() == importance.lower()
+        ]
+

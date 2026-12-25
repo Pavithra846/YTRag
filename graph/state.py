@@ -21,3 +21,5 @@ class RAGState(TypedDict):
     answer: Optional[Any]
 
     sources: Optional[list]
+
+    document_id : Optional[str]

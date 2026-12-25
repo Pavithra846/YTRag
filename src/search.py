@@ -1,5 +1,7 @@
 from sys import exception
 
+from h11 import Response
+from src.response_evaluator  import ResponseEvaluator
 from langchain_core.decisions import Question
 from langchain_groq import ChatGroq
 from langchain_google_genai import ChatGoogleGenerativeAI
@@ -21,7 +23,7 @@ import json
 
 class RAGSearch:
     def __init__(self, Vectorstore, chat_history):
-        self.map_llm_model = "gemini-2.5-flash"
+        self.map_llm_model = "gemini-3.5-flash-lite"
         self.llm_model = "openai/gpt-oss-20b"
         self.vectorstore = Vectorstore
         self.chat_history = chat_history
@@ -43,6 +45,7 @@ class RAGSearch:
                     )
         self.llm = ChatGroq(groq_api_key=GROQ_API_KEY , model_name=self.llm_model)
         self.Geminillm = ChatGoogleGenerativeAI(google_api_key=GEMINI_API_KEY, model=self.map_llm_model)
+        self.evaluator = ResponseEvaluator(self.llm)
         print(f"[INFO] Groq LLM initialized: {self.llm}")
         
         
@@ -192,6 +195,10 @@ class RAGSearch:
             print("=========================\n")
             response = self.llm.invoke(formatted_prompt)
             answer = response.content.strip()
+            self.evaluator.check_hallucination(
+            context=context,
+            answer=answer
+            )
             if answer == "The answer is not available in the provided Documents.":
                 sources = []
 
@@ -610,115 +617,149 @@ class RAGSearch:
     def new_chat(self):
         self.chat_history.clear()
     
+    
     def Identify_question_type(self, question):
 
         prompt = ChatPromptTemplate.from_template("""
         You are a question classification assistant for a document-based RAG system.
-        
-        Your task is to identify the user's intent and classify the question into exactly one of these categories:
-        
+
+        Your task is to identify the user's intent and classify the question
+        into exactly one of these four categories:
+
         1. normal_rag:
-            The user is asking a specific question, requesting an explanation,
-            definition, comparison, or factual information from the documents.
-        
+           The user is asking a specific question, requesting an explanation,
+           definition, comparison, or factual information from the documents.
+
         2. topic_summary:
-            The user wants a summary or overview of a particular topic,
-            concept, or subject covered in the documents.
-        
+           The user wants a summary or overview of a particular topic,
+           concept, or subject covered in the documents.
+
         3. document_summary:
-            The user wants a summary of the entire uploaded document,
-            important points, chapter-wise summary, or overall document overview.
-        
+           The user wants a summary of the entire uploaded document,
+           important points, chapter-wise summary, or overall document overview.
+
+        4. importance_list:
+           The user wants to list, extract, or filter questions from the
+           document based on their importance rating.
+
+           This includes requests for:
+           - High-importance questions.
+           - Very High-importance questions.
+           - Questions with a specific importance rating.
+           - All important questions grouped or filtered by importance.
+
         Instructions:
         - Understand the user's intent, not just individual keywords.
         - Return exactly one category.
         - Do not generate an answer to the user's question.
         - Do not explain your classification.
+        - If the user asks to list or filter questions based on importance,
+          classify it as importance_list.
+        - If the user asks for important points or an overall document summary,
+          classify it as document_summary unless they specifically request
+          questions filtered by importance.
         - If the intent is unclear, default to normal_rag.
-        
+
         Examples:
-        
+
         User: What is Python?
         Output: normal_rag
-        
+
         User: Explain inheritance in Python.
         Output: normal_rag
-        
+
         User: Summarize the OOP concepts.
         Output: topic_summary
-        
+
         User: Give me an overview of machine learning.
         Output: topic_summary
-        
+
         User: Summarize this document.
         Output: document_summary
-        
+
         User: Give me the important points from this PDF.
         Output: document_summary
-        
+
         User: Explain this document chapter by chapter.
         Output: document_summary
-        
+
+        User: List all high-importance questions.
+        Output: importance_list
+
+        User: Show me very high-importance questions.
+        Output: importance_list
+
+        User: Give me all questions marked as High.
+        Output: importance_list
+
+        User: List questions based on their importance rating.
+        Output: importance_list
+
         User question:
         {question}
-        
+
         Return only the category name.
         """)
 
         formatted_prompt = prompt.invoke({
-                "question": question
-            })
-    
+            "question": question
+        })
+
         response = self.llm.invoke(formatted_prompt)
 
         question_type = response.content.strip()
-
-        # if question_type == "The answer is not available in the provided documents.":
-        #     sources = []
 
         return {
             "question_type": question_type
         }
 
-    def generate_document_summary(self, document_id: str):
+
+    def generate_document_summary(self, question: str, document_id: str):
         try:
 
             summaries = self.get_document_chunks(document_id)
+            
             reduce_prompt = ChatPromptTemplate.from_messages([
-            (
-            "system",
-            """
-            You are an expert document summarization assistant.
+                (
+                    "system",
+                    """
+                    You are an expert document summarization assistant.
 
-            Your task is to combine multiple intermediate summaries
-            into one comprehensive and well-structured final document summary.
+                    Your task is to combine multiple intermediate summaries
+                    into a final document summary according to the user's request.
 
-            Rules:
-            1. Read all the intermediate summaries carefully.
-            2. Combine related concepts and information.
-            3. Remove duplicate and redundant information.
-            4. Preserve important technical details, definitions,
-               examples, and explanations.
-            5. Maintain the logical flow of the original document.
-            6. Organize the final summary using appropriate headings.
-            7. Do not introduce external knowledge or assumptions.
-            8. Do not omit important information from the summaries.
-            9. Ensure the final summary is clear, coherent, and informative.
-            10. Return only the final document summary.
-            11. Do not explain the summarization process.
-            """
-    ),  
-    (   
-            "human",
-            """
-            Combine the following intermediate summaries
-            into one final document summary:
+                    Rules:
+                    1. Read all intermediate summaries carefully.
+                    2. Combine related concepts and information.
+                    3. Remove duplicate and redundant information.
+                    4. Preserve the most important technical details,
+                       definitions, examples, and explanations.
+                    5. Maintain the logical flow of the original document.
+                    6. Do not introduce external knowledge or assumptions.
+                    7. Follow the user's requested output format and length.
+                    8. If the user requests a specific number of lines,
+                       produce exactly that number of lines.
+                    9. If the user requests a brief summary, avoid unnecessary details.
+                    10. Return only the final summary.
+                    11. Do not explain the summarization process.
+                    """
+                ),
+                (
+                    "human",
+                    """
+                    User request:
+                    {question}
 
-            {summaries}
-            """
-    )   
-])  
+                    Intermediate summaries:
+                    {summaries}
+
+                    Generate the final summary based on the user's request.
+                    """
+                )
+            ])          
+
             formatted_prompt = reduce_prompt.invoke({
+                        "question": question,
                         "summaries": summaries
                     })
 
@@ -726,7 +767,7 @@ class RAGSearch:
         except Exception as e:
             traceback.print_exc()
             
-        return response.content.strip()
+        return response.text.strip()
 
 
     def get_document_chunks(self, document_id):
@@ -860,3 +901,5 @@ class RAGSearch:
                     f"({attempt + 1}/{max_retries})"
                 )
                 time.sleep(wait_time)
+
+    

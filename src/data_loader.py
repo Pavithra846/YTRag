@@ -51,7 +51,9 @@ def Load_all_documents(file_paths: list[tuple[Path, str, str]]) -> List[Any]:
                 continue
 
             loaded = loader.load()
-
+            for page in loaded:
+                print(f"\nPage: {page.metadata.get('page')}")
+                print(page.page_content)
             print(
                 f"[DEBUG] Loaded {len(loaded)} documents "
                 f"from {original_filename}"

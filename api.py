@@ -7,8 +7,16 @@ import logging
 from typing import Literal
 from pydantic import BaseModel, Field
 from src.chat_service import ChatService
+from fastapi.middleware.cors import CORSMiddleware
 
 app = FastAPI()
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["http://localhost:5173"],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
 chat_service = ChatService()
 logging.basicConfig(
     filename="app.log",
@@ -31,6 +39,7 @@ class UploadDocumentResponse(BaseModel):
 
 class AskRequest(BaseModel):
     question: str = Field(min_length=1, max_length=4000)
+    documnet_id: str |None = None
 
 class Source(BaseModel):
     file_name: str | None = None
@@ -101,10 +110,11 @@ async def upload_documents(chat_id: str, files: list[UploadFile] = File(...)) ->
 @app.post("/chats/{chat_id}/ask", response_model = AskResponse)
 def Ask_question(chat_id: str, body:AskRequest)-> AskResponse:
     question = body.question.strip()
+    doc_id = body.documnet_id
     if not question:
         raise HTTPException(status_code=400, detail="Question cannot be empty")
     try:
-        response = chat_service.ask(chat_id, question)
+        response = chat_service.ask(chat_id, question, doc_id)
         print("[DEBUG] API response:", response)
         print("[DEBUG] API response type:", type(response))
     except ValueError as e:
